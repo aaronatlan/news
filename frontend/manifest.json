@@ -1,6 +1,6 @@
 {
-  "name": "Le Fil — Actualité, Sciences, Économie",
-  "short_name": "Le Fil",
+  "name": "News — Actualité, Sciences, Économie",
+  "short_name": "News",
   "description": "Votre fil d'information personnel, mis à jour quotidiennement.",
   "start_url": "./",
   "scope": "./",

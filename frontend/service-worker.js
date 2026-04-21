@@ -1,11 +1,11 @@
 /* ==========================================================================
-   Service Worker — Le Fil
+   Service Worker — News
    Cache l'app shell pour fonctionnement offline.
    Les données (articles.json) sont toujours fetchées via le réseau, avec
    fallback au cache en cas de coupure.
    ========================================================================== */
 
-const CACHE_NAME = 'le-fil-v1';
+const CACHE_NAME = 'news-v2';
 const APP_SHELL = [
   './',
   './index.html',

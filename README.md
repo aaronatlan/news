@@ -1,4 +1,4 @@
-# Le Fil — Application d'information PWA
+# News — Application d'information PWA
 
 Agrégateur RSS quotidien (actualité, sciences, économie) installable comme une application sur iPhone et Android.
 
@@ -26,12 +26,12 @@ news-app/
 
 ## 1. Créer le repo GitHub
 
-Sur [github.com](https://github.com), créer un nouveau repo **privé** (au choix : `le-fil` ou autre). Puis, depuis ton Mac, en ligne de commande :
+Sur [github.com](https://github.com), créer un nouveau repo **privé** (au choix : `news` ou autre). Puis, depuis ton Mac, en ligne de commande :
 
 ```bash
 cd ~/Documents                       # ou où tu veux
-git clone https://github.com/TON_USER/TON_REPO.git le-fil
-cd le-fil
+git clone https://github.com/TON_USER/TON_REPO.git news
+cd news
 # Copier le contenu de ce dossier dans le repo
 cp -r /chemin/vers/News/. .
 git add .
