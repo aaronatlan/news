@@ -21,6 +21,7 @@ import re
 import sqlite3
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +30,8 @@ from urllib.parse import urlparse
 
 import bleach
 import feedparser
+import requests
+import trafilatura
 import yaml
 from bs4 import BeautifulSoup
 from dateutil import parser as dateparser
@@ -47,6 +50,27 @@ USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/605.1.15 (KHTML, like Gecko) "
     "Version/17.0 Safari/605.1.15"
+)
+
+# --- Scraping du contenu complet (pour les flux qui donnent juste un extrait)
+SCRAPE_WORKERS = 6          # nb de requêtes HTTP en parallèle
+SCRAPE_TIMEOUT = 15         # secondes par article
+MIN_FULL_CONTENT_CHARS = 500  # seuil pour considérer un article comme "complet"
+# Domaines à ne même pas tenter de scraper (paywall dur / anti-bot strict).
+# On évite de perdre du temps dessus ; on garde l'extrait RSS + bouton source.
+SCRAPE_SKIP_DOMAINS = {
+    # Ajouter ici si un domaine s'avère systématiquement bloqué.
+    # Ex : "www.lesechos.fr",
+}
+# Marqueurs de paywall — si présents, on garde la version RSS.
+PAYWALL_MARKERS = (
+    "réservé aux abonnés",
+    "article réservé",
+    "contenu réservé",
+    "pour lire la suite",
+    "abonnez-vous",
+    "subscribe to read",
+    "subscribers only",
 )
 
 # Tags/attrs HTML autorisés dans le contenu des articles (tout le reste est
@@ -227,6 +251,122 @@ def extract_content(entry: Any) -> tuple[str, bool]:
     return cleaned, has_full
 
 
+# ---------- SCRAPING (pour récupérer le texte complet des articles) ----------
+
+# Session partagée avec headers "navigateur" pour éviter les 403 basiques
+_session = requests.Session()
+_session.headers.update({
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.7,en;q=0.6",
+    "Accept-Encoding": "gzip, deflate",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+})
+
+
+def scrape_full_content(url: str) -> tuple[str, int]:
+    """
+    Télécharge la page article et extrait le contenu principal avec trafilatura.
+
+    Retourne (html_nettoyé, longueur_texte).
+    Si échec (réseau, paywall détecté, extraction vide), retourne ("", 0).
+    """
+    # Skip des domaines réputés bloqués
+    try:
+        host = urlparse(url).netloc.lower()
+    except Exception:
+        return "", 0
+    if host in SCRAPE_SKIP_DOMAINS:
+        return "", 0
+
+    try:
+        resp = _session.get(url, timeout=SCRAPE_TIMEOUT, allow_redirects=True)
+    except Exception as e:  # noqa: BLE001
+        log.debug("scrape network error for %s: %s", url, e)
+        return "", 0
+
+    if resp.status_code != 200 or not resp.text:
+        log.debug("scrape HTTP %d for %s", resp.status_code, url)
+        return "", 0
+
+    try:
+        extracted_html = trafilatura.extract(
+            resp.text,
+            url=url,
+            output_format="html",
+            include_images=True,
+            include_links=True,
+            include_comments=False,
+            include_tables=False,
+            favor_recall=True,
+        )
+    except Exception as e:  # noqa: BLE001
+        log.debug("scrape extract error for %s: %s", url, e)
+        return "", 0
+
+    if not extracted_html:
+        return "", 0
+
+    cleaned = clean_html(extracted_html)
+    plain = html_to_text(cleaned, max_len=100000)
+
+    # Détection paywall : si marqueur présent à la fin du texte, on refuse
+    tail = plain[-400:].lower() if len(plain) > 400 else plain.lower()
+    if any(marker in tail for marker in PAYWALL_MARKERS):
+        log.debug("paywall detected on %s", url)
+        return "", 0
+
+    return cleaned, len(plain)
+
+
+def scrape_missing_articles(articles: list["Article"], existing_uids: set[str]) -> int:
+    """
+    Pour chaque article pas encore en base ET dont le contenu RSS est tronqué,
+    tente de récupérer le contenu complet par scraping (parallèle).
+
+    Modifie les articles in-place. Retourne le nb d'articles upgradés.
+    """
+    to_scrape = [
+        a for a in articles
+        if a.uid not in existing_uids and not a.has_full_content
+    ]
+    if not to_scrape:
+        log.info("Scraping : rien à récupérer (tous les articles complets ou déjà en DB)")
+        return 0
+
+    log.info("Scraping : %d article(s) à récupérer en parallèle (workers=%d)",
+             len(to_scrape), SCRAPE_WORKERS)
+
+    upgraded = 0
+    t0 = time.time()
+
+    with ThreadPoolExecutor(max_workers=SCRAPE_WORKERS) as pool:
+        future_to_article = {pool.submit(scrape_full_content, a.url): a for a in to_scrape}
+        done = 0
+        for future in as_completed(future_to_article):
+            article = future_to_article[future]
+            done += 1
+            try:
+                html, text_len = future.result()
+            except Exception as e:  # noqa: BLE001
+                log.debug("scrape worker error: %s", e)
+                continue
+            if html and text_len >= MIN_FULL_CONTENT_CHARS:
+                article.content = html
+                article.has_full_content = True
+                # Met à jour le summary à partir du nouveau contenu
+                article.summary = html_to_text(html, max_len=300)
+                upgraded += 1
+            if done % 25 == 0:
+                log.info("  scraping progress : %d / %d", done, len(to_scrape))
+
+    elapsed = time.time() - t0
+    log.info("Scraping terminé : %d / %d upgradé(s) en %.1fs",
+             upgraded, len(to_scrape), elapsed)
+    return upgraded
+
+
 # ---------- COLLECTE ----------
 
 def fetch_feed(feed: Feed) -> list[Article]:
@@ -313,6 +453,44 @@ def init_db() -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     conn.commit()
     return conn
+
+
+def load_existing_uids_with_full_content(conn: sqlite3.Connection) -> set[str]:
+    """
+    Retourne les UIDs déjà présents en DB avec un contenu complet.
+    Permet d'éviter de re-scraper les articles déjà enrichis lors des runs précédents.
+    Les articles en DB avec has_full_content=0 seront ré-essayés.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT uid FROM articles WHERE has_full_content = 1")
+    return {row[0] for row in cur.fetchall()}
+
+
+def load_all_existing_uids(conn: sqlite3.Connection) -> set[str]:
+    """Tous les UIDs en DB (utile pour savoir ce qui est vraiment nouveau)."""
+    cur = conn.cursor()
+    cur.execute("SELECT uid FROM articles")
+    return {row[0] for row in cur.fetchall()}
+
+
+def update_article_content(
+    conn: sqlite3.Connection,
+    uid: str,
+    content: str,
+    summary: str,
+    has_full: bool,
+) -> None:
+    """Met à jour le contenu d'un article existant (quand on l'a enrichi par scraping)."""
+    cur = conn.cursor()
+    cur.execute(
+        """
+        UPDATE articles
+        SET content = ?, summary = ?, has_full_content = ?
+        WHERE uid = ?
+        """,
+        (content, summary, 1 if has_full else 0, uid),
+    )
+    conn.commit()
 
 
 def upsert_articles(conn: sqlite3.Connection, articles: list[Article]) -> int:
@@ -417,19 +595,43 @@ def main() -> int:
 
     conn = init_db()
 
+    # Cache : UIDs déjà en base avec contenu complet (on ne les re-scrape pas)
+    uids_with_full_content = load_existing_uids_with_full_content(conn)
+    log.info("Cache DB : %d article(s) déjà enrichi(s)", len(uids_with_full_content))
+
+    all_articles: list[Article] = []
     total_fetched = 0
-    total_inserted = 0
     errors = 0
 
+    # 1) Parsing de tous les flux RSS
     for feed in feeds:
         try:
             articles = fetch_feed(feed)
             total_fetched += len(articles)
-            inserted = upsert_articles(conn, articles)
-            total_inserted += inserted
+            all_articles.extend(articles)
         except Exception as e:  # noqa: BLE001
             log.error("Erreur sur %s: %s", feed.name, e)
             errors += 1
+
+    # 2) Scraping du contenu complet pour les articles à contenu tronqué.
+    #    On exclut les articles qui sont DÉJÀ en DB avec has_full_content=1.
+    upgraded = scrape_missing_articles(all_articles, uids_with_full_content)
+
+    # 3) Upsert en DB (idempotent grâce à INSERT OR IGNORE).
+    #    Pour les articles déjà en DB mais qu'on a enrichis via scraping, on
+    #    fait un UPDATE explicite.
+    existing_all = load_all_existing_uids(conn)
+    new_articles = [a for a in all_articles if a.uid not in existing_all]
+    refreshed = [
+        a for a in all_articles
+        if a.uid in existing_all
+        and a.uid not in uids_with_full_content
+        and a.has_full_content
+    ]
+
+    total_inserted = upsert_articles(conn, new_articles)
+    for a in refreshed:
+        update_article_content(conn, a.uid, a.content, a.summary, a.has_full_content)
 
     deleted = purge_old(conn)
     payload = export_json(conn)
@@ -437,11 +639,20 @@ def main() -> int:
 
     log.info("=== Résumé ===")
     log.info("Articles récupérés : %d", total_fetched)
+    log.info("Scrapés (full text): %d", upgraded)
     log.info("Nouveaux insérés   : %d", total_inserted)
+    log.info("Existants enrichis : %d", len(refreshed))
     log.info("Anciens purgés     : %d", deleted)
     log.info("Erreurs flux       : %d", errors)
     log.info("Total en base      : %d", payload["total"])
     log.info("Par catégorie      : %s", payload["counts_by_category"])
+
+    # Statistique : part d'articles avec contenu complet
+    full = sum(1 for a in payload["articles"] if a["has_full_content"])
+    if payload["total"] > 0:
+        pct = 100 * full / payload["total"]
+        log.info("Articles complets  : %d / %d (%.0f%%)",
+                 full, payload["total"], pct)
 
     # Alerte si une catégorie a moins de MIN_PER_CATEGORY articles
     for cat, count in payload["counts_by_category"].items():
