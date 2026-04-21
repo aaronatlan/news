@@ -13,9 +13,11 @@ const CATEGORY_LABELS = {
 
 // Paramètres du classement Top 10
 const TOP_N              = 10;
-const TOP_MAX_PER_CAT    = 5;     // évite qu'une catégorie monopolise le top
-const TOP_MAX_PER_SOURCE = 2;     // évite qu'une source monopolise le top
-const TOP_MIN_CONTENT_CH = 600;   // un "vrai" article enrichi (texte brut)
+const TOP_MIN_PER_CAT    = 2;     // plancher garanti si possible, par catégorie
+const TOP_MAX_PER_CAT    = 5;     // plafond (évite qu'une catégorie monopolise)
+const TOP_MAX_PER_SOURCE = 2;     // évite qu'une source monopolise
+const TOP_MIN_CONTENT_CH = 600;   // texte brut minimum pour être "complet"
+const TOP_CATEGORIES     = ['actualite', 'sciences', 'economie'];
 const DATE_FMT = new Intl.DateTimeFormat('fr-FR', {
   weekday: 'long', day: 'numeric', month: 'long',
 });
@@ -167,41 +169,68 @@ function getTopArticles(selectedDay) {
     return { article: a, score };
   }).sort((x, y) => y.score - x.score);
 
-  // Diversité : cap par catégorie ET par source
-  const catCounts = { actualite: 0, sciences: 0, economie: 0 };
-  const srcCounts = {};
-  const picked = [];
+  const scoreMap = new Map(scored.map(s => [s.article, s.score]));
+  const byCat = {};
+  for (const cat of TOP_CATEGORIES) byCat[cat] = [];
   for (const { article } of scored) {
-    if (picked.length >= TOP_N) break;
+    if (byCat[article.category]) byCat[article.category].push(article);
+  }
+
+  const picked = [];
+  const pickedSet = new Set();
+  const catCounts = {};
+  const srcCounts = {};
+  for (const cat of TOP_CATEGORIES) catCounts[cat] = 0;
+
+  const tryAdd = (article, { ignoreSrcCap = false, ignoreCatCap = false } = {}) => {
+    if (pickedSet.has(article)) return false;
     const c = article.category;
     const s = article.source;
-    if (catCounts[c] === undefined) catCounts[c] = 0;
-    if (srcCounts[s] === undefined) srcCounts[s] = 0;
-    if (catCounts[c] >= TOP_MAX_PER_CAT) continue;
-    if (srcCounts[s] >= TOP_MAX_PER_SOURCE) continue;
+    if (!ignoreCatCap && (catCounts[c] || 0) >= TOP_MAX_PER_CAT) return false;
+    if (!ignoreSrcCap && (srcCounts[s] || 0) >= TOP_MAX_PER_SOURCE) return false;
     picked.push(article);
-    catCounts[c]++;
-    srcCounts[s]++;
+    pickedSet.add(article);
+    catCounts[c] = (catCounts[c] || 0) + 1;
+    srcCounts[s] = (srcCounts[s] || 0) + 1;
+    return true;
+  };
+
+  // Phase 1 : garantir le plancher de TOP_MIN_PER_CAT par catégorie.
+  // On prend les meilleurs de chaque catégorie jusqu'à atteindre le minimum.
+  // Si une catégorie n'a pas assez de candidats (paywall, etc.), on accepte
+  // le manque et on remplira ailleurs en phase 2.
+  for (const cat of TOP_CATEGORIES) {
+    for (const article of byCat[cat]) {
+      if ((catCounts[cat] || 0) >= TOP_MIN_PER_CAT) break;
+      tryAdd(article);
+    }
   }
-  // Si on n'a pas atteint TOP_N, on assouplit d'abord le cap source (en gardant le cap cat)
+
+  // Phase 2 : remplir le reste en suivant le score global, caps actifs.
+  for (const { article } of scored) {
+    if (picked.length >= TOP_N) break;
+    tryAdd(article);
+  }
+
+  // Phase 3 : si on n'a pas TOP_N, relâche le cap par source.
   if (picked.length < TOP_N) {
     for (const { article } of scored) {
       if (picked.length >= TOP_N) break;
-      if (picked.includes(article)) continue;
-      if (catCounts[article.category] >= TOP_MAX_PER_CAT) continue;
-      picked.push(article);
-      catCounts[article.category]++;
-      srcCounts[article.source] = (srcCounts[article.source] || 0) + 1;
+      tryAdd(article, { ignoreSrcCap: true });
     }
   }
-  // Puis on assouplit le cap catégorie en dernier recours
+
+  // Phase 4 : en dernier recours, relâche aussi le cap catégorie.
   if (picked.length < TOP_N) {
     for (const { article } of scored) {
       if (picked.length >= TOP_N) break;
-      if (picked.includes(article)) continue;
-      picked.push(article);
+      tryAdd(article, { ignoreSrcCap: true, ignoreCatCap: true });
     }
   }
+
+  // Tri final par score (pour présenter la liste ordonnée par pertinence,
+  // le plancher min-par-cat ayant déjà sélectionné les items).
+  picked.sort((a, b) => (scoreMap.get(b) || 0) - (scoreMap.get(a) || 0));
   return picked;
 }
 

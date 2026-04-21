@@ -125,64 +125,11 @@ feeds:
     max_items: 25
 
   # ===== SCIENCES =====
+  # Priorités : 1 = journalisme scientifique de fond (Nature, Quanta, CNRS…)
+  #             2 = vulgarisation grand public solide
+  #             3 = sources périphériques (futurisme, industrie) + preprints arXiv
 
-  # --- Sciences (français) ---
-
-  - name: "Le Monde — Sciences"
-    url: "https://www.lemonde.fr/sciences/rss_full.xml"
-    category: sciences
-    lang: fr
-    priority: 1
-
-  - name: "Futura Sciences"
-    url: "https://www.futura-sciences.com/rss/actualites.xml"
-    category: sciences
-    lang: fr
-    priority: 1
-    max_items: 30
-
-  - name: "CNRS Le Journal"
-    url: "https://lejournal.cnrs.fr/rss"
-    category: sciences
-    lang: fr
-    priority: 1
-
-  - name: "Sciences et Avenir"
-    url: "https://www.sciencesetavenir.fr/rss.xml"
-    category: sciences
-    lang: fr
-    priority: 1
-    max_items: 30
-
-  - name: "Pour la Science"
-    url: "https://www.pourlascience.fr/rss.xml"
-    category: sciences
-    lang: fr
-    priority: 1
-    max_items: 25
-
-  - name: "Science & Vie"
-    url: "https://www.science-et-vie.com/feed"
-    category: sciences
-    lang: fr
-    priority: 2
-    max_items: 25
-
-  - name: "Usbek & Rica"
-    url: "https://usbeketrica.com/fr/rss"
-    category: sciences
-    lang: fr
-    priority: 2
-    max_items: 20
-
-  - name: "L'Usine Digitale"
-    url: "https://www.usine-digitale.fr/rss/"
-    category: sciences
-    lang: fr
-    priority: 2
-    max_items: 25
-
-  # --- Sciences (international) ---
+  # --- International (top-tier, anglophone) ---
 
   - name: "Nature — News"
     url: "https://www.nature.com/nature.rss"
@@ -198,6 +145,19 @@ feeds:
     priority: 1
     max_items: 25
 
+  - name: "Quanta Magazine"
+    url: "https://www.quantamagazine.org/feed/"
+    category: sciences
+    lang: en
+    priority: 1
+
+  - name: "Scientific American"
+    url: "https://www.scientificamerican.com/platform/syndication/rss/"
+    category: sciences
+    lang: en
+    priority: 1
+    max_items: 25
+
   - name: "MIT Technology Review"
     url: "https://www.technologyreview.com/feed/"
     category: sciences
@@ -205,11 +165,17 @@ feeds:
     priority: 1
     max_items: 20
 
-  - name: "Wired"
-    url: "https://www.wired.com/feed/rss"
+  - name: "Ars Technica — Science"
+    url: "https://feeds.arstechnica.com/arstechnica/science"
     category: sciences
     lang: en
-    priority: 2
+    priority: 1
+
+  - name: "IEEE Spectrum"
+    url: "https://spectrum.ieee.org/feeds/feed.rss"
+    category: sciences
+    lang: en
+    priority: 1
     max_items: 25
 
   - name: "New Scientist"
@@ -217,6 +183,81 @@ feeds:
     category: sciences
     lang: en
     priority: 1
+    max_items: 25
+
+  - name: "Phys.org"
+    url: "https://phys.org/rss-feed/"
+    category: sciences
+    lang: en
+    priority: 2
+    max_items: 25
+
+  # --- Sciences françaises (journalisme de fond) ---
+
+  - name: "Le Monde — Sciences"
+    url: "https://www.lemonde.fr/sciences/rss_full.xml"
+    category: sciences
+    lang: fr
+    priority: 1
+
+  - name: "CNRS Le Journal"
+    url: "https://lejournal.cnrs.fr/rss"
+    category: sciences
+    lang: fr
+    priority: 1
+
+  - name: "Pour la Science"
+    url: "https://www.pourlascience.fr/rss.xml"
+    category: sciences
+    lang: fr
+    priority: 1
+    max_items: 25
+
+  # --- Sciences françaises (vulgarisation grand public) ---
+
+  - name: "Futura Sciences"
+    url: "https://www.futura-sciences.com/rss/actualites.xml"
+    category: sciences
+    lang: fr
+    priority: 2
+    max_items: 30
+
+  - name: "Sciences et Avenir"
+    url: "https://www.sciencesetavenir.fr/rss.xml"
+    category: sciences
+    lang: fr
+    priority: 2
+    max_items: 30
+
+  # --- Sources périphériques (futurisme, industrie, preprints) ---
+  # Priorité 3 : peuvent apparaître, mais nettement pénalisées dans le Top 10
+
+  - name: "Science & Vie"
+    url: "https://www.science-et-vie.com/feed"
+    category: sciences
+    lang: fr
+    priority: 3
+    max_items: 20
+
+  - name: "Usbek & Rica"
+    url: "https://usbeketrica.com/fr/rss"
+    category: sciences
+    lang: fr
+    priority: 3
+    max_items: 20
+
+  - name: "L'Usine Digitale"
+    url: "https://www.usine-digitale.fr/rss/"
+    category: sciences
+    lang: fr
+    priority: 3
+    max_items: 25
+
+  - name: "Wired"
+    url: "https://www.wired.com/feed/rss"
+    category: sciences
+    lang: en
+    priority: 3
     max_items: 25
 
   # --- arXiv (preprints, contenu très technique) ---
@@ -355,3 +396,19 @@ feeds:
     lang: en
     priority: 2
     max_items: 25
+
+  # --- Économie non-paywall (pour alimenter le Top 10 en articles complets) ---
+
+  - name: "MarketWatch — Top Stories"
+    url: "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+    category: economie
+    lang: en
+    priority: 2
+    max_items: 25
+
+  - name: "The Conversation — Business"
+    url: "https://theconversation.com/global/business/articles.atom"
+    category: economie
+    lang: en
+    priority: 2
+    max_items: 20
