@@ -1,0 +1,207 @@
+# Configuration des flux RSS
+# Editable — pour ajouter/retirer une source, il suffit de modifier ce fichier.
+#
+# Champs :
+#   name       : nom affiché de la source
+#   url        : URL du flux RSS
+#   category   : actualite | sciences | economie
+#   lang       : fr | en
+#   priority   : 1 (haute) à 3 (basse) — utilisé pour classer à contenu egal
+#   max_items  : (optionnel) limite le nb d'articles retenus par run
+
+feeds:
+
+  # ===== ACTUALITÉ (France + International) =====
+
+  - name: "Le Monde — À la Une"
+    url: "https://www.lemonde.fr/rss/une.xml"
+    category: actualite
+    lang: fr
+    priority: 1
+
+  - name: "Le Monde — International"
+    url: "https://www.lemonde.fr/international/rss_full.xml"
+    category: actualite
+    lang: fr
+    priority: 1
+
+  - name: "France Info"
+    url: "https://www.francetvinfo.fr/titres.rss"
+    category: actualite
+    lang: fr
+    priority: 1
+    max_items: 40
+
+  - name: "France 24"
+    url: "https://www.france24.com/fr/rss"
+    category: actualite
+    lang: fr
+    priority: 2
+
+  - name: "RFI — Une"
+    url: "https://www.rfi.fr/fr/rss"
+    category: actualite
+    lang: fr
+    priority: 1
+
+  - name: "RFI — Monde"
+    url: "https://www.rfi.fr/fr/monde/rss"
+    category: actualite
+    lang: fr
+    priority: 2
+
+  - name: "RFI — Europe"
+    url: "https://www.rfi.fr/fr/europe/rss"
+    category: actualite
+    lang: fr
+    priority: 2
+
+  - name: "Libération"
+    url: "https://www.liberation.fr/arc/outboundfeeds/rss/?outputType=xml"
+    category: actualite
+    lang: fr
+    priority: 2
+    max_items: 40
+
+  - name: "Courrier International"
+    url: "https://www.courrierinternational.com/feed/all/rss.xml"
+    category: actualite
+    lang: fr
+    priority: 2
+
+  - name: "Ouest-France"
+    url: "https://www.ouest-france.fr/rss.xml"
+    category: actualite
+    lang: fr
+    priority: 3
+
+  - name: "BBC News — World"
+    url: "https://feeds.bbci.co.uk/news/world/rss.xml"
+    category: actualite
+    lang: en
+    priority: 2
+
+  - name: "The Guardian — World"
+    url: "https://www.theguardian.com/world/rss"
+    category: actualite
+    lang: en
+    priority: 2
+    max_items: 30
+
+  # ===== SCIENCES =====
+
+  - name: "Le Monde — Sciences"
+    url: "https://www.lemonde.fr/sciences/rss_full.xml"
+    category: sciences
+    lang: fr
+    priority: 1
+
+  - name: "Futura Sciences"
+    url: "https://www.futura-sciences.com/rss/actualites.xml"
+    category: sciences
+    lang: fr
+    priority: 1
+    max_items: 30
+
+  - name: "CNRS Le Journal"
+    url: "https://lejournal.cnrs.fr/rss"
+    category: sciences
+    lang: fr
+    priority: 1
+
+  - name: "Sciences et Avenir"
+    url: "https://www.sciencesetavenir.fr/rss.xml"
+    category: sciences
+    lang: fr
+    priority: 2
+    max_items: 30
+
+  - name: "Pour la Science"
+    url: "https://www.pourlascience.fr/rss.xml"
+    category: sciences
+    lang: fr
+    priority: 2
+    max_items: 25
+
+  # arXiv : preprints scientifiques (contenu très technique, marqué "arXiv" dans l'UI)
+  - name: "arXiv — cs.AI (Intelligence Artificielle)"
+    url: "http://export.arxiv.org/rss/cs.AI"
+    category: sciences
+    lang: en
+    priority: 3
+    max_items: 15
+
+  - name: "arXiv — cs.LG (Machine Learning)"
+    url: "http://export.arxiv.org/rss/cs.LG"
+    category: sciences
+    lang: en
+    priority: 3
+    max_items: 15
+
+  - name: "arXiv — math.NT (Théorie des nombres)"
+    url: "http://export.arxiv.org/rss/math.NT"
+    category: sciences
+    lang: en
+    priority: 3
+    max_items: 10
+
+  - name: "Nature — News"
+    url: "https://www.nature.com/nature.rss"
+    category: sciences
+    lang: en
+    priority: 2
+    max_items: 25
+
+  # ===== ÉCONOMIE =====
+
+  - name: "Le Monde — Économie"
+    url: "https://www.lemonde.fr/economie/rss_full.xml"
+    category: economie
+    lang: fr
+    priority: 1
+
+  - name: "Le Monde — Entreprises"
+    url: "https://www.lemonde.fr/entreprises/rss_full.xml"
+    category: economie
+    lang: fr
+    priority: 1
+
+  - name: "Le Figaro — Économie"
+    url: "https://www.lefigaro.fr/rss/figaro_economie.xml"
+    category: economie
+    lang: fr
+    priority: 2
+
+  - name: "20 Minutes — Économie"
+    url: "https://www.20minutes.fr/feeds/rss-economie.xml"
+    category: economie
+    lang: fr
+    priority: 2
+
+  - name: "Challenges"
+    url: "https://www.challenges.fr/rss.xml"
+    category: economie
+    lang: fr
+    priority: 2
+    max_items: 30
+
+  - name: "Capital"
+    url: "https://www.capital.fr/rss"
+    category: economie
+    lang: fr
+    priority: 2
+
+  - name: "Alternatives Économiques"
+    url: "https://www.alternatives-economiques.fr/rss.xml"
+    category: economie
+    lang: fr
+    priority: 3
+
+  # Les Échos : parfois bloqué par Akamai selon l'IP. Peut marcher
+  # depuis GitHub Actions. Si toujours KO, à retirer.
+  - name: "Les Échos — La Une"
+    url: "https://services.lesechos.fr/rss/les-echos-economie-france.xml"
+    category: economie
+    lang: fr
+    priority: 1
+    max_items: 30
