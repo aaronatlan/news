@@ -10,6 +10,12 @@ const CATEGORY_LABELS = {
   sciences:  'Sciences',
   economie:  'Économie',
 };
+
+// Paramètres du classement Top 10
+const TOP_N              = 10;
+const TOP_MAX_PER_CAT    = 5;     // évite qu'une catégorie monopolise le top
+const TOP_MAX_PER_SOURCE = 2;     // évite qu'une source monopolise le top
+const TOP_MIN_CONTENT_CH = 600;   // un "vrai" article enrichi (texte brut)
 const DATE_FMT = new Intl.DateTimeFormat('fr-FR', {
   weekday: 'long', day: 'numeric', month: 'long',
 });
@@ -21,7 +27,7 @@ const TIME_FMT = new Intl.DateTimeFormat('fr-FR', {
 const state = {
   articles: [],
   generatedAt: null,
-  category: 'all',
+  category: 'top10',     // vue par défaut
   dateOffset: 0,         // 0 = aujourd'hui, -1 = hier, etc.
   dates: [],             // liste des jours disponibles (YYYY-MM-DD, desc)
 };
@@ -102,6 +108,11 @@ function isoDay(d) {
 /* ---------- Filtrage ---------- */
 function getVisibleArticles() {
   const selectedDay = state.dates[-state.dateOffset] || isoDay(new Date());
+
+  if (state.category === 'top10') {
+    return getTopArticles(selectedDay);
+  }
+
   return state.articles.filter(a => {
     if (state.category !== 'all' && a.category !== state.category) return false;
     if (!a.published_at) return false;
@@ -111,30 +122,132 @@ function getVisibleArticles() {
   });
 }
 
+/* ---------- Classement Top 10 ----------
+   Critères :
+   - article du jour sélectionné
+   - has_full_content (pas de paywall / tronqué)
+   - contenu texte substantiel (≥ 600 caractères)
+   Score = base selon priorité source (héritée de feeds.yaml côté backend)
+         + longueur de contenu (log)
+         + présence d'une image
+         + bonus récence
+   Diversité : maximum 5 articles par catégorie dans le top. */
+function getTopArticles(selectedDay) {
+  const candidates = state.articles.filter(a => {
+    if (!a.has_full_content) return false;
+    if (!a.published_at) return false;
+    if (isoDay(new Date(a.published_at)) !== selectedDay) return false;
+    // Longueur texte brut (sans HTML)
+    const textLen = stripHtmlLen(a.content || '');
+    return textLen >= TOP_MIN_CONTENT_CH;
+  });
+
+  // Plus récent = date la plus récente du jour sélectionné parmi les candidats
+  const maxTs = candidates.reduce((m, a) => {
+    const t = new Date(a.published_at).getTime();
+    return t > m ? t : m;
+  }, 0);
+  const DAY_MS = 24 * 3600 * 1000;
+
+  const scored = candidates.map(a => {
+    const textLen = stripHtmlLen(a.content || '');
+    // Priorité source (1=haute, 3=basse) → bonus (3 pour prio 1, 1 pour prio 3)
+    const prio = Number.isInteger(a.source_priority) ? a.source_priority : 2;
+    const priorityBonus = (4 - prio) * 1.5;                  // 4.5 / 3 / 1.5
+    const lenBonus = Math.min(Math.log10(textLen / 400) * 1.2, 2.5);
+    const imgBonus = a.image_url ? 0.4 : 0;
+    const ageHours = maxTs ? (maxTs - new Date(a.published_at).getTime()) / 3600000 : 0;
+    const recencyBonus = Math.max(0, 1 - ageHours / 24);     // 1 → 0 sur 24h
+    // Petite pénalité pour les sources "via Google News" qui redirigent
+    const redirectPenalty = /news\.google\.com/.test(a.url) ? -0.8 : 0;
+    // arXiv = contenu très technique, moins "relevant" pour un Top 10 généraliste
+    const arxivPenalty = /arxiv\.org/.test(a.url) ? -1.2 : 0;
+    const score = priorityBonus + lenBonus + imgBonus + recencyBonus
+                  + redirectPenalty + arxivPenalty;
+    return { article: a, score };
+  }).sort((x, y) => y.score - x.score);
+
+  // Diversité : cap par catégorie ET par source
+  const catCounts = { actualite: 0, sciences: 0, economie: 0 };
+  const srcCounts = {};
+  const picked = [];
+  for (const { article } of scored) {
+    if (picked.length >= TOP_N) break;
+    const c = article.category;
+    const s = article.source;
+    if (catCounts[c] === undefined) catCounts[c] = 0;
+    if (srcCounts[s] === undefined) srcCounts[s] = 0;
+    if (catCounts[c] >= TOP_MAX_PER_CAT) continue;
+    if (srcCounts[s] >= TOP_MAX_PER_SOURCE) continue;
+    picked.push(article);
+    catCounts[c]++;
+    srcCounts[s]++;
+  }
+  // Si on n'a pas atteint TOP_N, on assouplit d'abord le cap source (en gardant le cap cat)
+  if (picked.length < TOP_N) {
+    for (const { article } of scored) {
+      if (picked.length >= TOP_N) break;
+      if (picked.includes(article)) continue;
+      if (catCounts[article.category] >= TOP_MAX_PER_CAT) continue;
+      picked.push(article);
+      catCounts[article.category]++;
+      srcCounts[article.source] = (srcCounts[article.source] || 0) + 1;
+    }
+  }
+  // Puis on assouplit le cap catégorie en dernier recours
+  if (picked.length < TOP_N) {
+    for (const { article } of scored) {
+      if (picked.length >= TOP_N) break;
+      if (picked.includes(article)) continue;
+      picked.push(article);
+    }
+  }
+  return picked;
+}
+
+function stripHtmlLen(html) {
+  // Approximation rapide : enlève les balises, compresse les blancs
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().length;
+}
+
 /* ---------- Rendu ---------- */
 function render() {
   updateDateLabel();
   const items = getVisibleArticles();
+  const isTop = state.category === 'top10';
+
+  feedEl.classList.toggle('feed-top10', isTop);
 
   if (items.length === 0) {
-    feedEl.innerHTML = `
-      <div class="empty">
-        <p><strong>Aucun article pour ce jour.</strong></p>
-        <p>Essayez une autre date ou catégorie.</p>
-      </div>`;
+    const msg = isTop
+      ? `<p><strong>Pas encore de Top 10 pour ce jour.</strong></p>
+         <p>Le classement ne retient que les articles dont le texte complet est disponible dans l'app.</p>`
+      : `<p><strong>Aucun article pour ce jour.</strong></p>
+         <p>Essayez une autre date ou catégorie.</p>`;
+    feedEl.innerHTML = `<div class="empty">${msg}</div>`;
     return;
   }
 
   const frag = document.createDocumentFragment();
-  for (const a of items) {
-    frag.appendChild(renderCard(a));
+  if (isTop) {
+    const header = document.createElement('div');
+    header.className = 'top10-header';
+    header.innerHTML = `
+      <h2>Top 10 du jour</h2>
+      <p>Les 10 articles les plus substantiels de la journée, texte intégral disponible dans l'app.</p>
+    `;
+    frag.appendChild(header);
   }
+  items.forEach((a, i) => {
+    frag.appendChild(renderCard(a, isTop ? i + 1 : null));
+  });
   feedEl.replaceChildren(frag);
 }
 
-function renderCard(article) {
+function renderCard(article, rank) {
   const card = document.createElement('article');
   card.className = 'article-card';
+  if (rank) card.classList.add('article-card-ranked');
   card.dataset.uid = article.uid;
 
   const pubDate = new Date(article.published_at);
@@ -145,7 +258,16 @@ function renderCard(article) {
     ? `<img class="article-thumb" src="${escapeAttr(article.image_url)}" alt="" loading="lazy" onerror="this.remove()">`
     : '';
 
+  const rankHTML = rank
+    ? `<span class="article-rank" aria-label="Rang ${rank}">${rank}</span>`
+    : '';
+
+  const extractBadge = !article.has_full_content
+    ? `<span class="extract-badge" title="Contenu limité à un extrait — article complet chez ${escapeAttr(article.source)}">Extrait</span>`
+    : '';
+
   card.innerHTML = `
+    ${rankHTML}
     <div class="article-main">
       <div class="article-meta">
         <span class="category-badge ${article.category}" aria-hidden="true"></span>
@@ -153,6 +275,7 @@ function renderCard(article) {
         <span>·</span>
         <span>${catLabel}</span>
         ${timeStr ? `<span>·</span><span>${timeStr}</span>` : ''}
+        ${extractBadge}
       </div>
       <h2 class="article-title">${escapeHtml(article.title)}</h2>
       <p class="article-summary">${escapeHtml(article.summary || '')}</p>

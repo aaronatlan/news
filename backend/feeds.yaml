@@ -13,6 +13,8 @@ feeds:
 
   # ===== ACTUALITÉ (France + International) =====
 
+  # --- Presse française ---
+
   - name: "Le Monde — À la Une"
     url: "https://www.lemonde.fr/rss/une.xml"
     category: actualite
@@ -36,7 +38,7 @@ feeds:
     url: "https://www.france24.com/fr/rss"
     category: actualite
     lang: fr
-    priority: 2
+    priority: 1
 
   - name: "RFI — Une"
     url: "https://www.rfi.fr/fr/rss"
@@ -50,17 +52,18 @@ feeds:
     lang: fr
     priority: 2
 
-  - name: "RFI — Europe"
-    url: "https://www.rfi.fr/fr/europe/rss"
+  - name: "Le Figaro — Actualités"
+    url: "https://www.lefigaro.fr/rss/figaro_actualites.xml"
     category: actualite
     lang: fr
-    priority: 2
+    priority: 1
+    max_items: 30
 
   - name: "Libération"
     url: "https://www.liberation.fr/arc/outboundfeeds/rss/?outputType=xml"
     category: actualite
     lang: fr
-    priority: 2
+    priority: 1
     max_items: 40
 
   - name: "Courrier International"
@@ -75,20 +78,55 @@ feeds:
     lang: fr
     priority: 3
 
+  # --- Presse internationale ---
+
   - name: "BBC News — World"
     url: "https://feeds.bbci.co.uk/news/world/rss.xml"
     category: actualite
     lang: en
-    priority: 2
+    priority: 1
 
   - name: "The Guardian — World"
     url: "https://www.theguardian.com/world/rss"
     category: actualite
     lang: en
-    priority: 2
+    priority: 1
     max_items: 30
 
+  - name: "The New York Times — World"
+    url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
+    category: actualite
+    lang: en
+    priority: 1
+    max_items: 25
+
+  - name: "The New York Times — Home"
+    url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"
+    category: actualite
+    lang: en
+    priority: 2
+    max_items: 20
+
+  # Reuters et Associated Press n'ont plus de RSS officiel public depuis
+  # plusieurs années — on passe par un proxy Google News (site:...).
+  # Les liens pointeront vers news.google.com qui redirige vers l'article.
+  - name: "Reuters (via Google News)"
+    url: "https://news.google.com/rss/search?q=site%3Areuters.com+when%3A1d&hl=en-US&gl=US&ceid=US:en"
+    category: actualite
+    lang: en
+    priority: 2
+    max_items: 25
+
+  - name: "Associated Press (via Google News)"
+    url: "https://news.google.com/rss/search?q=site%3Aapnews.com+when%3A1d&hl=en-US&gl=US&ceid=US:en"
+    category: actualite
+    lang: en
+    priority: 2
+    max_items: 25
+
   # ===== SCIENCES =====
+
+  # --- Sciences (français) ---
 
   - name: "Le Monde — Sciences"
     url: "https://www.lemonde.fr/sciences/rss_full.xml"
@@ -113,17 +151,76 @@ feeds:
     url: "https://www.sciencesetavenir.fr/rss.xml"
     category: sciences
     lang: fr
-    priority: 2
+    priority: 1
     max_items: 30
 
   - name: "Pour la Science"
     url: "https://www.pourlascience.fr/rss.xml"
     category: sciences
     lang: fr
+    priority: 1
+    max_items: 25
+
+  - name: "Science & Vie"
+    url: "https://www.science-et-vie.com/feed"
+    category: sciences
+    lang: fr
     priority: 2
     max_items: 25
 
-  # arXiv : preprints scientifiques (contenu très technique, marqué "arXiv" dans l'UI)
+  - name: "Usbek & Rica"
+    url: "https://usbeketrica.com/fr/rss"
+    category: sciences
+    lang: fr
+    priority: 2
+    max_items: 20
+
+  - name: "L'Usine Digitale"
+    url: "https://www.usine-digitale.fr/rss/"
+    category: sciences
+    lang: fr
+    priority: 2
+    max_items: 25
+
+  # --- Sciences (international) ---
+
+  - name: "Nature — News"
+    url: "https://www.nature.com/nature.rss"
+    category: sciences
+    lang: en
+    priority: 1
+    max_items: 25
+
+  - name: "Science (AAAS) — News"
+    url: "https://www.science.org/rss/news_current.xml"
+    category: sciences
+    lang: en
+    priority: 1
+    max_items: 25
+
+  - name: "MIT Technology Review"
+    url: "https://www.technologyreview.com/feed/"
+    category: sciences
+    lang: en
+    priority: 1
+    max_items: 20
+
+  - name: "Wired"
+    url: "https://www.wired.com/feed/rss"
+    category: sciences
+    lang: en
+    priority: 2
+    max_items: 25
+
+  - name: "New Scientist"
+    url: "https://www.newscientist.com/feed/home/"
+    category: sciences
+    lang: en
+    priority: 1
+    max_items: 25
+
+  # --- arXiv (preprints, contenu très technique) ---
+
   - name: "arXiv — cs.AI (Intelligence Artificielle)"
     url: "http://export.arxiv.org/rss/cs.AI"
     category: sciences
@@ -145,14 +242,9 @@ feeds:
     priority: 3
     max_items: 10
 
-  - name: "Nature — News"
-    url: "https://www.nature.com/nature.rss"
-    category: sciences
-    lang: en
-    priority: 2
-    max_items: 25
-
   # ===== ÉCONOMIE =====
+
+  # --- Économie (français) ---
 
   - name: "Le Monde — Économie"
     url: "https://www.lemonde.fr/economie/rss_full.xml"
@@ -164,7 +256,7 @@ feeds:
     url: "https://www.lemonde.fr/entreprises/rss_full.xml"
     category: economie
     lang: fr
-    priority: 1
+    priority: 2
 
   - name: "Le Figaro — Économie"
     url: "https://www.lefigaro.fr/rss/figaro_economie.xml"
@@ -172,14 +264,22 @@ feeds:
     lang: fr
     priority: 2
 
-  - name: "20 Minutes — Économie"
-    url: "https://www.20minutes.fr/feeds/rss-economie.xml"
+  - name: "Les Échos — La Une"
+    url: "https://services.lesechos.fr/rss/les-echos-economie-france.xml"
     category: economie
     lang: fr
-    priority: 2
+    priority: 1
+    max_items: 30
 
-  - name: "Challenges"
-    url: "https://www.challenges.fr/rss.xml"
+  - name: "La Tribune"
+    url: "https://www.latribune.fr/feed.xml"
+    category: economie
+    lang: fr
+    priority: 1
+    max_items: 30
+
+  - name: "BFM Business"
+    url: "https://www.bfmtv.com/rss/economie/"
     category: economie
     lang: fr
     priority: 2
@@ -191,17 +291,67 @@ feeds:
     lang: fr
     priority: 2
 
+  - name: "Challenges"
+    url: "https://www.challenges.fr/rss.xml"
+    category: economie
+    lang: fr
+    priority: 2
+    max_items: 30
+
   - name: "Alternatives Économiques"
     url: "https://www.alternatives-economiques.fr/rss.xml"
     category: economie
     lang: fr
-    priority: 3
+    priority: 2
 
-  # Les Échos : parfois bloqué par Akamai selon l'IP. Peut marcher
-  # depuis GitHub Actions. Si toujours KO, à retirer.
-  - name: "Les Échos — La Une"
-    url: "https://services.lesechos.fr/rss/les-echos-economie-france.xml"
+  - name: "20 Minutes — Économie"
+    url: "https://www.20minutes.fr/feeds/rss-economie.xml"
     category: economie
     lang: fr
+    priority: 3
+
+  # --- Économie (international) ---
+  # NB: FT, WSJ, Economist, Bloomberg = contenu quasi exclusivement paywallé.
+  # Les titres/extraits seront quand même visibles, badge "Extrait" côté UI.
+
+  - name: "Financial Times — Home"
+    url: "https://www.ft.com/rss/home"
+    category: economie
+    lang: en
     priority: 1
-    max_items: 30
+    max_items: 25
+
+  - name: "Wall Street Journal — World News"
+    url: "https://feeds.a.dj.com/rss/RSSWorldNews.xml"
+    category: economie
+    lang: en
+    priority: 1
+    max_items: 25
+
+  - name: "Wall Street Journal — Markets"
+    url: "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"
+    category: economie
+    lang: en
+    priority: 2
+    max_items: 20
+
+  - name: "The Economist — Finance & Economics"
+    url: "https://www.economist.com/finance-and-economics/rss.xml"
+    category: economie
+    lang: en
+    priority: 1
+    max_items: 20
+
+  - name: "CNBC — Business"
+    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"
+    category: economie
+    lang: en
+    priority: 1
+    max_items: 25
+
+  - name: "Bloomberg (via Google News)"
+    url: "https://news.google.com/rss/search?q=site%3Abloomberg.com+when%3A1d&hl=en-US&gl=US&ceid=US:en"
+    category: economie
+    lang: en
+    priority: 2
+    max_items: 25

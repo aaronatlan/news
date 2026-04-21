@@ -159,6 +159,15 @@ html[data-theme="light"] {
   color: var(--bg);
 }
 
+/* Onglet Top 10 : mise en avant discrète */
+.tab-top {
+  color: var(--accent);
+}
+.tab-top.active {
+  background: var(--accent);
+  color: #fff;
+}
+
 /* ---------- Barre de date ---------- */
 .date-bar {
   display: flex;
@@ -208,6 +217,21 @@ html[data-theme="light"] {
   margin-bottom: 6px;
   flex-wrap: wrap;
 }
+
+/* Badge "Extrait" visible avant clic : signale un article non intégral dans l'app */
+.extract-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+  background: var(--bg-elev);
+  margin-left: 2px;
+}
 .source-name { font-weight: 600; color: var(--fg); }
 .category-badge {
   display: inline-block;
@@ -247,6 +271,46 @@ html[data-theme="light"] {
   border-radius: var(--radius);
   flex-shrink: 0;
   background: var(--bg-elev);
+}
+
+/* ---------- Top 10 ---------- */
+.top10-header {
+  padding: 18px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.top10-header h2 {
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: 1.35rem;
+  margin: 0 0 4px;
+  letter-spacing: -0.01em;
+}
+.top10-header p {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.88rem;
+}
+
+.article-rank {
+  flex-shrink: 0;
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1;
+  min-width: 30px;
+  text-align: center;
+  padding-top: 2px;
+  letter-spacing: -0.02em;
+}
+.article-card-ranked {
+  align-items: flex-start;
+}
+
+@media (max-width: 420px) {
+  .article-rank {
+    font-size: 1.35rem;
+    min-width: 24px;
+  }
 }
 
 /* ---------- Empty / loading / error ---------- */

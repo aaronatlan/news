@@ -119,6 +119,7 @@ class Article:
     published_at: str  # ISO 8601 UTC
     fetched_at: str    # ISO 8601 UTC
     image_url: str | None = None
+    source_priority: int = 2  # 1 = haute, 3 = basse (hérité de feeds.yaml)
 
 
 # ---------- UTILITAIRES ----------
@@ -420,6 +421,7 @@ def fetch_feed(feed: Feed) -> list[Article]:
             published_at=published.isoformat(),
             fetched_at=now_iso,
             image_url=image,
+            source_priority=feed.priority,
         ))
 
     log.info("  → %d articles extraits", len(articles))
@@ -441,7 +443,8 @@ CREATE TABLE IF NOT EXISTS articles (
     lang TEXT DEFAULT 'fr',
     image_url TEXT,
     published_at TEXT NOT NULL,
-    fetched_at TEXT NOT NULL
+    fetched_at TEXT NOT NULL,
+    source_priority INTEGER DEFAULT 2
 );
 CREATE INDEX IF NOT EXISTS idx_published ON articles(published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_category  ON articles(category, published_at DESC);
@@ -451,8 +454,31 @@ CREATE INDEX IF NOT EXISTS idx_category  ON articles(category, published_at DESC
 def init_db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_FILE)
     conn.executescript(SCHEMA)
-    conn.commit()
+    # Migration : ajoute source_priority si la colonne n'existe pas sur une DB
+    # créée avant l'introduction du champ.
+    cur = conn.cursor()
+    cur.execute("PRAGMA table_info(articles)")
+    cols = {row[1] for row in cur.fetchall()}
+    if "source_priority" not in cols:
+        log.info("DB migration : ajout de la colonne source_priority")
+        cur.execute("ALTER TABLE articles ADD COLUMN source_priority INTEGER DEFAULT 2")
+        conn.commit()
     return conn
+
+
+def backfill_source_priorities(conn: sqlite3.Connection, feeds: list[Feed]) -> None:
+    """
+    Met à jour la priorité des articles déjà en DB à partir du feeds.yaml courant.
+    Utile quand on change une priorité dans la config : les anciens articles
+    s'alignent sur la nouvelle valeur au prochain run.
+    """
+    cur = conn.cursor()
+    for feed in feeds:
+        cur.execute(
+            "UPDATE articles SET source_priority = ? WHERE source = ?",
+            (feed.priority, feed.name),
+        )
+    conn.commit()
 
 
 def load_existing_uids_with_full_content(conn: sqlite3.Connection) -> set[str]:
@@ -503,14 +529,14 @@ def upsert_articles(conn: sqlite3.Connection, articles: list[Article]) -> int:
                 """
                 INSERT OR IGNORE INTO articles
                 (uid, title, summary, content, has_full_content, url, source,
-                 category, lang, image_url, published_at, fetched_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 category, lang, image_url, published_at, fetched_at, source_priority)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     a.uid, a.title, a.summary, a.content,
                     1 if a.has_full_content else 0,
                     a.url, a.source, a.category, a.lang, a.image_url,
-                    a.published_at, a.fetched_at,
+                    a.published_at, a.fetched_at, a.source_priority,
                 ),
             )
             if cur.rowcount > 0:
@@ -540,7 +566,7 @@ def export_json(conn: sqlite3.Connection) -> dict:
     cur.execute(
         """
         SELECT uid, title, summary, content, has_full_content, url, source,
-               category, lang, image_url, published_at, fetched_at
+               category, lang, image_url, published_at, fetched_at, source_priority
         FROM articles
         ORDER BY published_at DESC
         """
@@ -561,6 +587,7 @@ def export_json(conn: sqlite3.Connection) -> dict:
             "image_url": r[9],
             "published_at": r[10],
             "fetched_at": r[11],
+            "source_priority": r[12] if r[12] is not None else 2,
         }
         for r in rows
     ]
@@ -594,6 +621,8 @@ def main() -> int:
     log.info("%d flux configurés", len(feeds))
 
     conn = init_db()
+    # Réaligne les priorités des articles existants sur la config courante
+    backfill_source_priorities(conn, feeds)
 
     # Cache : UIDs déjà en base avec contenu complet (on ne les re-scrape pas)
     uids_with_full_content = load_existing_uids_with_full_content(conn)
