@@ -5,7 +5,7 @@
    fallback au cache en cas de coupure.
    ========================================================================== */
 
-const CACHE_NAME = 'news-v2';
+const CACHE_NAME = 'news-v3';
 const APP_SHELL = [
   './',
   './index.html',

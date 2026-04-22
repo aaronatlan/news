@@ -180,6 +180,207 @@ def html_to_text(html: str, max_len: int = 300) -> str:
     return text
 
 
+# ---------- NETTOYAGE ANTI-BRUIT ----------
+#
+# Le scraping récupère tout le contenu principal, mais laisse passer :
+# - les inserts "Advertisement / SKIP ADVERTISEMENT" (NYT)
+# - "Passer la publicité" (Le Figaro)
+# - les encarts newsletter inline ("Subscriber-only newsletter",
+#   "Sign up to…", blurb court)
+# - les labels orphelins en fin d'article ("Topics:", "Tags:")
+# - les sommaires audio/vidéo (timestamps type "0:45", "1:49")
+# - les headers type "Tehran12:08 a.m. April 22" des live blogs
+# - la duplication du titre en tête du contenu
+# Le post-traitement ci-dessous retire ces paragraphes sans toucher au corps.
+
+# Texte exact (insensible à la casse) qui fait disqualifier un paragraphe.
+NOISE_EXACT = frozenset(s.lower() for s in [
+    "advertisement", "advertisements", "advert", "ads", "ad",
+    "publicité", "publicite", "pub",
+    "skip advertisement", "skip ad", "skip ads", "skip to content",
+    "passer la publicité", "passer la publicite",
+    "passer la pub", "passer l'annonce",
+    "subscriber-only newsletter", "subscribers only", "abonnés seulement",
+    "sign up", "s'inscrire", "inscription", "s'abonner",
+    "topics:", "tags:", "related:", "related articles",
+    "sur le même sujet", "à lire aussi", "lire aussi", "voir aussi",
+    "plus sur ce sujet", "plus d'articles", "recommandé", "recommended",
+    "share", "share this", "share this article",
+    "partager", "partager cet article", "partager sur",
+    "comments", "commentaires",
+    "all rights reserved", "copyright",
+    "getty images", "afp", "reuters", "associated press", "ap",
+    "read more", "continue reading", "en savoir plus",
+    "continuer la lecture", "lire la suite",
+    "you may like", "on the same subject", "similar articles",
+])
+
+# Préfixes : un paragraphe court (<= 200 chars) commençant par l'un d'eux
+# est considéré comme bruit (typiquement un insert newsletter ou un CTA).
+NOISE_PREFIXES = tuple(s.lower() for s in [
+    "sign up to ", "sign up for ",
+    "s'inscrire à ", "s'abonner à ",
+    "suivez-nous", "follow us",
+    "newsletter ",
+    "abonnez-vous", "subscribe to ", "subscribe now",
+    "already a subscriber", "déjà abonné",
+    "cet article est réservé", "article réservé aux abonnés",
+    "pour lire la suite",
+    "cet article est extrait",
+    "à lire aussi", "à lire également",
+    "more from ",
+    "partager sur ",
+])
+
+# Regex : ligne = bruit si elle matche.
+NOISE_RE = [
+    # timestamps audio/vidéo nus : "0:45", "1:49", "12:03"
+    re.compile(r"^\d{1,2}:\d{2}\s*$"),
+    # en-tête live blog "Tehran12:08 a.m. April 22", "Beirut11:38 p.m. April 21"
+    re.compile(r"^[A-Z][a-zÀ-ÿ]+\d{1,2}:\d{2}\s*(a\.m\.|p\.m\.|AM|PM)?.{0,40}$"),
+    # variantes "Advertisement" suffixées d'un chiffre
+    re.compile(r"^advertisement\s*\d*\s*$", re.I),
+    re.compile(r"^skip\s+ad(vertisement)?\s*\d*\s*$", re.I),
+    re.compile(r"^passer\s+la\s+(publicité|publicite|pub)\s*$", re.I),
+]
+
+
+def _is_noise_text(text: str) -> bool:
+    """Retourne True si le paragraphe est un bruit qu'il faut supprimer."""
+    t = (text or "").strip()
+    if not t:
+        return True
+    low = t.lower()
+    if low in NOISE_EXACT:
+        return True
+    # Préfixes : seulement pour les paragraphes courts (sinon on risque de
+    # supprimer un paragraphe substantif qui commence par "Sign up to …")
+    if len(t) <= 200 and any(low.startswith(p) for p in NOISE_PREFIXES):
+        return True
+    for rx in NOISE_RE:
+        if rx.match(t):
+            return True
+    return False
+
+
+# Labels "de coupure" : dès qu'un paragraphe/heading se résume à l'un de ces
+# libellés, on considère que tout ce qui suit est hors-contenu (liste
+# d'articles connexes, tags, partage social, « À regarder »…) et on le
+# supprime avec le label.
+CUTOFF_LABELS = frozenset(s.lower().rstrip(" .:") for s in [
+    "topics", "tags", "related", "related articles", "related stories",
+    "sur le même sujet", "sujets liés",
+    "à lire aussi", "à lire également", "à lire",
+    "voir aussi", "voir également",
+    "à regarder", "à écouter", "à voir",
+    "plus sur ce sujet", "plus d'articles", "plus de contenu",
+    "recommandé", "recommended", "recommended reading",
+    "more from", "more stories", "you may like", "you might like",
+    "share", "share this", "share this article", "share this story",
+    "partager", "partager cet article", "partager sur",
+    "further reading", "pour aller plus loin",
+    "mots-clés", "keywords",
+])
+
+
+def _is_cutoff_label(text: str) -> bool:
+    """
+    Reconnaît un label de coupure : texte court (<= 60 chars) qui correspond
+    (ou commence par) un libellé de type « Topics: », « À regarder »,
+    « À lire aussi », etc.
+    """
+    t = (text or "").strip()
+    if not t or len(t) > 60:
+        return False
+    low = t.lower().rstrip(" .:—–-")
+    if low in CUTOFF_LABELS:
+        return True
+    # Tolère les variantes " Topics : " ou "À lire aussi :"
+    for lbl in CUTOFF_LABELS:
+        if low == lbl or low.startswith(lbl + " ") or low.startswith(lbl + ":"):
+            return True
+    return False
+
+
+def sanitize_article_content(html: str, title: str = "") -> str:
+    """
+    Nettoie post-extraction : retire les paragraphes bruit (pubs, newsletters,
+    timestamps audio, labels orphelins) et la duplication du titre.
+
+    Ne touche pas au corps substantiel de l'article. Idempotent.
+    """
+    if not html:
+        return ""
+
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        soup = BeautifulSoup(html, "html.parser")
+
+    # 0) Coupure nette : dès qu'on trouve un label type « À regarder »,
+    #    « Topics: », « À lire aussi », on supprime ce label ET tous les
+    #    éléments qui le suivent (listes d'articles connexes, tags, etc.).
+    #    On scanne au premier niveau de chaque conteneur racine pour éviter
+    #    de couper du contenu imbriqué (ex : un H3 dans un blockquote).
+    for root in [soup, soup.find("body"), soup.find("article")]:
+        if root is None:
+            continue
+        for child in list(root.find_all(
+            ["p", "h1", "h2", "h3", "h4", "h5", "h6"], recursive=False
+        )):
+            text = child.get_text(" ", strip=True)
+            if _is_cutoff_label(text):
+                for sibling in list(child.find_next_siblings()):
+                    sibling.decompose()
+                child.decompose()
+                break
+
+    # 1) Liens-ancres dont le texte est purement un CTA de pub/navigation
+    for a in list(soup.find_all("a")):
+        inner = a.get_text(" ", strip=True)
+        if _is_noise_text(inner):
+            a.decompose()
+
+    # 2) Paragraphes/headings contenant uniquement du bruit + titre dupliqué
+    title_low = (title or "").strip().lower()
+    for tag in list(soup.find_all(["p", "h2", "h3", "h4", "figcaption", "blockquote"])):
+        text = tag.get_text(" ", strip=True)
+        if _is_noise_text(text):
+            tag.decompose()
+            continue
+        # Titre dupliqué en tête (tolérance ±5 chars pour ponctuation)
+        if title_low and text.lower().strip(" .—–-:") == title_low.strip(" .—–-:"):
+            tag.decompose()
+            continue
+
+    # 3) Paragraphes vides (ou juste <br>, espaces insécables, etc.)
+    for tag in list(soup.find_all(["p", "h2", "h3", "h4"])):
+        if not tag.get_text(strip=True) and not tag.find("img"):
+            tag.decompose()
+
+    # 4) Strip en fin : tant que le dernier élément est un label orphelin
+    #    (style "Topics:" sans liste suivante), on l'enlève.
+    body = soup
+    while True:
+        tail = None
+        for child in reversed(list(body.children)):
+            name = getattr(child, "name", None)
+            if name:
+                tail = child
+                break
+        if tail is None:
+            break
+        text = tail.get_text(" ", strip=True)
+        if _is_noise_text(text) or not text:
+            tail.decompose()
+            continue
+        break
+
+    out = str(soup)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
+
+
 def extract_image(entry: Any, content_html: str = "") -> str | None:
     """Essaie de dénicher une image de couverture dans l'entry RSS."""
     # 1. media:content ou media:thumbnail
@@ -229,7 +430,7 @@ def parse_published(entry: Any) -> datetime:
     return datetime.now(timezone.utc)
 
 
-def extract_content(entry: Any) -> tuple[str, bool]:
+def extract_content(entry: Any, title: str = "") -> tuple[str, bool]:
     """
     Retourne (contenu_html_propre, has_full_content).
     `has_full_content=True` quand le contenu semble suffisamment étoffé
@@ -247,6 +448,7 @@ def extract_content(entry: Any) -> tuple[str, bool]:
         raw = entry.get("summary", "") or entry.get("description", "")
 
     cleaned = clean_html(raw)
+    cleaned = sanitize_article_content(cleaned, title=title)
     text_len = len(html_to_text(cleaned, max_len=10000))
     has_full = text_len >= 300
     return cleaned, has_full
@@ -266,7 +468,7 @@ _session.headers.update({
 })
 
 
-def scrape_full_content(url: str) -> tuple[str, int]:
+def scrape_full_content(url: str, title: str = "") -> tuple[str, int]:
     """
     Télécharge la page article et extrait le contenu principal avec trafilatura.
 
@@ -310,6 +512,7 @@ def scrape_full_content(url: str) -> tuple[str, int]:
         return "", 0
 
     cleaned = clean_html(extracted_html)
+    cleaned = sanitize_article_content(cleaned, title=title)
     plain = html_to_text(cleaned, max_len=100000)
 
     # Détection paywall : si marqueur présent à la fin du texte, on refuse
@@ -343,7 +546,9 @@ def scrape_missing_articles(articles: list["Article"], existing_uids: set[str]) 
     t0 = time.time()
 
     with ThreadPoolExecutor(max_workers=SCRAPE_WORKERS) as pool:
-        future_to_article = {pool.submit(scrape_full_content, a.url): a for a in to_scrape}
+        future_to_article = {
+            pool.submit(scrape_full_content, a.url, a.title): a for a in to_scrape
+        }
         done = 0
         for future in as_completed(future_to_article):
             article = future_to_article[future]
@@ -403,7 +608,7 @@ def fetch_feed(feed: Feed) -> list[Article]:
         if not title:
             continue
 
-        content_html, has_full = extract_content(entry)
+        content_html, has_full = extract_content(entry, title=title)
         summary = html_to_text(content_html, max_len=300)
         published = parse_published(entry)
         image = extract_image(entry, content_html)
@@ -464,6 +669,36 @@ def init_db() -> sqlite3.Connection:
         cur.execute("ALTER TABLE articles ADD COLUMN source_priority INTEGER DEFAULT 2")
         conn.commit()
     return conn
+
+
+def resanitize_existing_articles(conn: sqlite3.Connection) -> int:
+    """
+    Passe de re-nettoyage sur les articles déjà en DB.
+    Les articles avec has_full_content=1 ne sont PAS re-scrapés (pour éviter
+    de re-frapper les serveurs), donc leur contenu n'est jamais mis à jour
+    spontanément. Cette passe applique `sanitize_article_content` rétroactivement
+    pour que les articles existants bénéficient des améliorations du pipeline.
+
+    Idempotent : les articles déjà propres ne sont pas re-écrits.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT uid, title, content FROM articles")
+    rows = cur.fetchall()
+    updated = 0
+    for uid, title, content in rows:
+        if not content:
+            continue
+        cleaned = sanitize_article_content(content, title or "")
+        if cleaned == content:
+            continue
+        new_summary = html_to_text(cleaned, max_len=300)
+        cur.execute(
+            "UPDATE articles SET content = ?, summary = ? WHERE uid = ?",
+            (cleaned, new_summary, uid),
+        )
+        updated += 1
+    conn.commit()
+    return updated
 
 
 def backfill_source_priorities(conn: sqlite3.Connection, feeds: list[Feed]) -> None:
@@ -623,6 +858,12 @@ def main() -> int:
     conn = init_db()
     # Réaligne les priorités des articles existants sur la config courante
     backfill_source_priorities(conn, feeds)
+    # Applique les règles de nettoyage courantes aux articles historiques
+    # (les articles has_full_content=1 ne sont pas re-scrapés, donc sans cette
+    #  passe ils gardent le bruit des anciennes versions du pipeline).
+    n_resan = resanitize_existing_articles(conn)
+    if n_resan:
+        log.info("Re-sanitization : %d article(s) nettoyé(s) rétroactivement", n_resan)
 
     # Cache : UIDs déjà en base avec contenu complet (on ne les re-scrape pas)
     uids_with_full_content = load_existing_uids_with_full_content(conn)
