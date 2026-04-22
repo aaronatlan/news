@@ -16,6 +16,9 @@ news-app/
 │   ├── manifest.json        # Manifest PWA (installation mobile)
 │   ├── service-worker.js    # Cache offline
 │   ├── articles.json        # Données (généré par le cron)
+│   ├── translate.php        # Proxy DeepL pour traduire EN→FR à la demande
+│   ├── config.example.php   # Gabarit de config (la vraie clé est déployée par le cron)
+│   ├── cache/               # Cache serveur des traductions (protégé .htaccess)
 │   └── icons/
 ├── .github/workflows/
 │   └── daily-fetch.yml      # Cron quotidien GitHub Actions → SFTP Gandi
@@ -62,7 +65,7 @@ Note aussi le **chemin de destination** sur le serveur. Sur Simple Hosting c'est
 
 Dans ton repo GitHub : **Settings → Secrets and variables → Actions → New repository secret**.
 
-Crée **5 secrets** :
+Crée **6 secrets** :
 
 | Nom | Valeur |
 |-----|--------|
@@ -71,6 +74,7 @@ Crée **5 secrets** :
 | `GANDI_SFTP_USER` | ton login SFTP Gandi |
 | `GANDI_SFTP_PASSWORD` | ton mot de passe SFTP Gandi |
 | `GANDI_REMOTE_PATH` | ex. `/lamp0/web/vhosts/default/htdocs` |
+| `DEEPL_API_KEY` | clé DeepL Free — voir section **13** |
 
 ---
 
@@ -196,13 +200,53 @@ Les sources qui fournissent du contenu complet : arXiv, The Guardian, RFI (parti
 **Catégorie vide sur certaines dates**
 → L'app garde un historique glissant de 7 jours. Si tu n'as que 3 jours d'articles (parce que le cron n'a tourné que 3 fois), c'est normal.
 
+**Le bouton « Traduire » renvoie « Échec — réessayer »**
+→ Ouvrir la console navigateur pour voir le message exact. Cas courants :
+- `HTTP 500 — config_missing` : le secret `DEEPL_API_KEY` n'est pas défini côté GitHub, ou le dernier déploiement ne contient pas `config.php`. Re-lance le workflow.
+- `HTTP 500 — api_key_empty` : le secret est vide, ajouter la clé puis redéployer.
+- `HTTP 502 — deepl_failed` : DeepL a refusé la requête (quota épuisé, clé invalide, langue source non supportée). Voir les logs `error_log` de PHP côté Gandi.
+
 ---
 
-## 12. Coûts
+## 13. Traduction FR des articles en anglais
+
+Les articles en anglais affichent un bouton **« Traduire en français »** dans la modale de lecture. La traduction passe par **DeepL API Free** (500 000 caractères/mois offerts) via un proxy PHP hébergé chez Gandi — la clé reste côté serveur et n'est jamais exposée au navigateur.
+
+### Créer la clé DeepL
+
+1. Aller sur [deepl.com/pro-api](https://www.deepl.com/pro-api) → s'inscrire au plan **API Free** (gratuit, carte bancaire demandée pour prévenir les abus mais jamais prélevée tant que tu restes en Free).
+2. Dans le dashboard → section **Votre clé d'authentification pour l'API DeepL**.
+3. Copier la clé (se termine par `:fx` pour les comptes Free).
+4. Dans GitHub → **Settings → Secrets → Actions** → créer un secret nommé `DEEPL_API_KEY` avec cette valeur.
+5. Relancer le workflow **Daily News Fetch** manuellement : il va déployer `translate.php` + un `config.php` contenant la clé.
+
+### Comportement
+
+- Seuls les articles dont `lang ≠ fr` affichent le bouton.
+- Au clic, titre + résumé + corps sont envoyés à DeepL en **un seul appel batch** (minimise la latence et le quota).
+- Le résultat est caché à **deux niveaux** :
+  - **localStorage** du navigateur — invalidé si le contenu de l'article change (ré-scraping).
+  - **cache fichier serveur** (`frontend/cache/translations/`) — bénéficie à tous les visiteurs, survit au déploiement.
+- Un article plafonné à **30 000 caractères** maximum de corps pour protéger le quota sur les rares sources très longues.
+
+### Consommation
+
+Hypothèse pessimiste : 40 articles en anglais/jour × 3 500 caractères moyens = 140 000 caractères/jour. Mais comme tu ne traduis que **ce que tu lis** (et que le cache évite les doublons), la consommation réelle sera bien plus faible. Le quota Free de 500 000 caractères/mois est très large pour un usage personnel.
+
+Si tu dépasses un jour, DeepL renverra un 456 ; le bouton affichera « Échec — réessayer » et tu pourras soit attendre le mois suivant, soit passer au plan payant (20 €/mois illimité).
+
+### Désactiver temporairement
+
+Pour couper la fonctionnalité sans toucher au code : supprimer le secret `DEEPL_API_KEY` → au prochain déploiement, `config.php` sera généré avec une clé vide → le proxy renverra 500 et le bouton affichera simplement une erreur. Alternative plus propre : retirer l'appel `Generate frontend/config.php` du workflow.
+
+---
+
+## 14. Coûts
 
 - **GitHub Actions** : gratuit pour repo privé jusqu'à 2000 min/mois (ce cron consomme ~2 min/jour = 60 min/mois).
 - **Gandi Simple Hosting** : ton abonnement actuel.
 - **Nom de domaine** : optionnel, ~12 €/an chez Gandi pour un `.fr`.
+- **DeepL API Free** : gratuit jusqu'à 500 000 caractères/mois (carte bancaire requise à l'inscription mais non prélevée tant que tu restes en Free).
 
 ---
 

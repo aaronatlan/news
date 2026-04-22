@@ -18,3 +18,9 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Config runtime (clé DeepL injectée au déploiement par GitHub Actions)
+frontend/config.php
+
+# Cache serveur des traductions (généré côté Gandi)
+frontend/cache/translations/

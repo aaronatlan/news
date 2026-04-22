@@ -5,7 +5,7 @@
    fallback au cache en cas de coupure.
    ========================================================================== */
 
-const CACHE_NAME = 'news-v4';
+const CACHE_NAME = 'news-v5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -44,7 +44,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   const isData = url.pathname.endsWith('/articles.json') || url.pathname.endsWith('articles.json');
+  // translate.php est un endpoint dynamique : jamais mis en cache côté SW.
+  // Le cache applicatif (localStorage + cache PHP serveur) suffit.
+  const isTranslate = url.pathname.endsWith('/translate.php');
 
+  if (isTranslate) {
+    return; // laisse passer au réseau sans interception
+  }
   if (isData) {
     event.respondWith(networkFirst(req));
   } else {

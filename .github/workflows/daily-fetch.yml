@@ -62,6 +62,25 @@ jobs:
       - name: Copy articles.json into frontend/
         run: cp backend/articles.json frontend/articles.json
 
+      - name: Generate frontend/config.php from DeepL secret
+        env:
+          DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
+        run: |
+          if [ -z "${DEEPL_API_KEY}" ]; then
+            echo "::warning::DEEPL_API_KEY non défini — la traduction renverra 500 tant que le secret n'est pas créé."
+            DEEPL_API_KEY=""
+          fi
+          # Échappe les caractères spéciaux PHP au cas où (apostrophes, antislashs)
+          ESCAPED=$(printf '%s' "${DEEPL_API_KEY}" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+          cat > frontend/config.php <<PHP
+          <?php
+          // Fichier généré automatiquement par GitHub Actions — NE PAS ÉDITER.
+          return [
+              'deepl_api_key' => '${ESCAPED}',
+          ];
+          PHP
+          echo "config.php généré (clé longueur=${#DEEPL_API_KEY})"
+
       - name: Deploy to Gandi Simple Hosting via SFTP
         uses: wlixcc/SFTP-Deploy-Action@v1.2.5
         with:

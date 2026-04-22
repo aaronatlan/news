@@ -357,6 +357,13 @@ function updateLastUpdate() {
 }
 
 /* ---------- Modal article ---------- */
+// Langues considérées comme "traduisibles" → affichage du bouton Traduire.
+// Le français natif ne l'a évidemment pas. Les autres langues restent
+// refusées par le proxy PHP si non supportées par DeepL.
+const TRANSLATABLE_LANGS = new Set(['en', 'de', 'es', 'it', 'pt', 'nl', 'pl', 'ru', 'ja', 'zh']);
+const TRANSLATE_ENDPOINT = 'translate.php';
+const TRANSLATE_CACHE_PREFIX = 'tr:';   // clé localStorage : tr:<uid>:<hash>
+
 function openModal(article) {
   const pubDate = new Date(article.published_at);
   const dateStr = isNaN(pubDate) ? '' : `${DATE_FMT.format(pubDate)} · ${TIME_FMT.format(pubDate)}`;
@@ -368,26 +375,200 @@ function openModal(article) {
        </div>`
     : '';
 
+  const lang = String(article.lang || 'fr').toLowerCase();
+  const canTranslate = TRANSLATABLE_LANGS.has(lang);
+  const translateBtn = canTranslate
+    ? `<button class="translate-btn" type="button" data-translate-toggle aria-live="polite">
+         Traduire en français
+       </button>`
+    : '';
+
   modalContent.innerHTML = `
     <p class="meta">
       <span class="source-name">${escapeHtml(article.source)}</span>
       · ${catLabel}${dateStr ? ' · ' + dateStr : ''}
     </p>
-    <h1>${escapeHtml(article.title)}</h1>
+    ${translateBtn}
+    <h1 data-field="title">${escapeHtml(article.title)}</h1>
     ${notice}
-    <div class="article-body">${article.content || '<p>Contenu indisponible.</p>'}</div>
+    <div class="article-body" data-field="content">${article.content || '<p>Contenu indisponible.</p>'}</div>
     <a class="read-more" href="${escapeAttr(article.url)}" target="_blank" rel="noopener noreferrer">
       Lire sur ${escapeHtml(article.source)} ↗
     </a>
   `;
 
+  if (canTranslate) {
+    const btn = modalContent.querySelector('[data-translate-toggle]');
+    bindTranslateButton(btn, article);
+  }
+
   modal.setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
+}
+
+/* ---------- Traduction à la demande (DeepL via translate.php) ---------- */
+// État local pour la modale ouverte : texte d'origine + texte traduit + mode courant.
+let currentTranslationState = null;
+
+function bindTranslateButton(btn, article) {
+  const originalTitle   = article.title || '';
+  const originalSummary = article.summary || '';
+  const originalContent = article.content || '';
+  const sourceLang      = String(article.lang || 'en').toUpperCase();
+
+  currentTranslationState = {
+    mode: 'original',          // 'original' | 'translated'
+    original: { title: originalTitle, summary: originalSummary, content: originalContent },
+    translated: null,          // rempli après 1er fetch réussi
+  };
+
+  btn.addEventListener('click', async () => {
+    if (!currentTranslationState) return;
+    if (currentTranslationState.mode === 'translated') {
+      applyArticleText(currentTranslationState.original, btn, false);
+      currentTranslationState.mode = 'original';
+      return;
+    }
+
+    // Déjà traduit plus tôt ? on applique sans ré-appeler le réseau.
+    if (currentTranslationState.translated) {
+      applyArticleText(currentTranslationState.translated, btn, true);
+      currentTranslationState.mode = 'translated';
+      return;
+    }
+
+    // Cache localStorage (survit aux rechargements)
+    const cacheKey = buildCacheKey(article);
+    const cached = readTranslationCache(cacheKey);
+    if (cached) {
+      currentTranslationState.translated = cached;
+      applyArticleText(cached, btn, true);
+      currentTranslationState.mode = 'translated';
+      return;
+    }
+
+    // Appel réseau
+    setTranslateBtnLoading(btn, true);
+    try {
+      const data = await fetchTranslation(article, sourceLang);
+      const translated = {
+        title:   data.title   || originalTitle,
+        summary: data.summary || originalSummary,
+        content: data.content || originalContent,
+      };
+      currentTranslationState.translated = translated;
+      writeTranslationCache(cacheKey, translated);
+      applyArticleText(translated, btn, true);
+      currentTranslationState.mode = 'translated';
+    } catch (err) {
+      console.error('Traduction échouée :', err);
+      setTranslateBtnError(btn, err);
+    } finally {
+      setTranslateBtnLoading(btn, false);
+    }
+  });
+}
+
+function applyArticleText(text, btn, isTranslated) {
+  const titleEl   = modalContent.querySelector('[data-field="title"]');
+  const contentEl = modalContent.querySelector('[data-field="content"]');
+  if (titleEl)   titleEl.textContent = decodeEntities(text.title);
+  // content peut contenir du HTML (scraping trafilatura renvoie du markup)
+  if (contentEl) contentEl.innerHTML = text.content || '<p>Contenu indisponible.</p>';
+  btn.textContent = isTranslated ? 'Voir la version originale' : 'Traduire en français';
+  btn.classList.toggle('is-translated', isTranslated);
+  // Remonte en haut pour que l'utilisateur voie le nouveau titre
+  modalContent.scrollTop = 0;
+}
+
+// DeepL renvoie des entités HTML (&amp;, &#39;…) même pour les titres :
+// on les décode pour un affichage propre via textContent.
+function decodeEntities(s) {
+  if (!s) return '';
+  const tmp = document.createElement('div');
+  tmp.innerHTML = String(s);
+  return tmp.textContent || '';
+}
+
+function setTranslateBtnLoading(btn, isLoading) {
+  if (isLoading) {
+    btn.disabled = true;
+    btn.dataset.prevText = btn.textContent;
+    btn.textContent = 'Traduction en cours…';
+    btn.classList.add('is-loading');
+  } else {
+    btn.disabled = false;
+    btn.classList.remove('is-loading');
+    if (btn.dataset.prevText && btn.textContent === 'Traduction en cours…') {
+      btn.textContent = btn.dataset.prevText;
+    }
+    delete btn.dataset.prevText;
+  }
+}
+
+function setTranslateBtnError(btn, err) {
+  btn.textContent = 'Échec — réessayer';
+  btn.classList.add('is-error');
+  setTimeout(() => {
+    btn.classList.remove('is-error');
+    btn.textContent = 'Traduire en français';
+  }, 3500);
+}
+
+async function fetchTranslation(article, sourceLang) {
+  const resp = await fetch(TRANSLATE_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      uid:         article.uid,
+      title:       article.title || '',
+      summary:     article.summary || '',
+      content:     article.content || '',
+      source_lang: sourceLang,
+    }),
+  });
+  if (!resp.ok) {
+    let detail = '';
+    try { detail = (await resp.json()).error || ''; } catch (_) {}
+    throw new Error(`HTTP ${resp.status}${detail ? ' — ' + detail : ''}`);
+  }
+  return resp.json();
+}
+
+function buildCacheKey(article) {
+  // On inclut un hash court du contenu : si l'article est ré-scrapé avec
+  // un texte plus complet, on force une nouvelle traduction.
+  const sig = shortHash((article.title || '') + '|' + (article.content || '').length);
+  return TRANSLATE_CACHE_PREFIX + article.uid + ':' + sig;
+}
+function shortHash(s) {
+  // FNV-1a 32-bit, suffisant pour invalider le cache sur changement de contenu.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+  }
+  return h.toString(16);
+}
+
+function readTranslationCache(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj.title !== 'string') return null;
+    return obj;
+  } catch (_) { return null; }
+}
+function writeTranslationCache(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch (_) { /* quota plein : on ignore silencieusement */ }
 }
 
 function closeModal() {
   modal.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
+  currentTranslationState = null;
 }
 
 modal.addEventListener('click', (e) => {

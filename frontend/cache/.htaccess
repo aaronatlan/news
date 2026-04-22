@@ -1,0 +1,3 @@
+# Interdire l'accès direct au cache de traductions.
+# Seul translate.php lit et écrit dans ce dossier côté serveur.
+Require all denied
