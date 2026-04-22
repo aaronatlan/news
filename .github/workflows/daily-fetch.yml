@@ -1,11 +1,12 @@
 name: Daily News Fetch
 
 on:
-  # Tous les jours à 04:30 UTC
-  # = 06:30 heure française en été (CEST, UTC+2)
-  # = 05:30 heure française en hiver (CET, UTC+1)
+  # Deux exécutions quotidiennes :
+  #   04:30 UTC → 06:30 Paris (été) / 05:30 (hiver) — édition du matin
+  #   15:00 UTC → 17:00 Paris (été) / 16:00 (hiver) — édition de l'après-midi
   schedule:
     - cron: '30 4 * * *'
+    - cron: '0 15 * * *'
   # Autorise l'exécution manuelle depuis l'onglet Actions
   workflow_dispatch:
 
