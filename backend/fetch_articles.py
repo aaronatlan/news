@@ -459,6 +459,19 @@ _COMMERCIAL_RE = re.compile(
     r"|^stop\s+à\s+la\s+corvée\b"
     r"|\bnotre\s+sélection\s+des\s+meilleurs?\b"
     r"|\bmeilleurs?\s+(modèles|choix)\s+en\s+\d{4}\b"
+    # --- EN : affiliation Wired / CNET / The Verge / etc. ---
+    r"|\bpromo\s+codes?\b"
+    r"|\bdiscount\s+codes?\b"
+    r"|\bcoupon\s+codes?\b"
+    r"|\bgift\s+cards?\b"
+    r"|\d+\s*%\s+off\b"
+    r"|\bsave\s+up\s+to\s+\d+\s*%"
+    r"|\bdeals?\s+(of\s+the\s+)?(day|week|month|year)\b"
+    r"|\bbest\s+(deals?|discounts?|bargains?)\b"
+    r"|\bmemorial\s+day\s+sale\b"
+    r"|\bblack\s+friday\s+(deals?|sale)\b"
+    r"|\bcyber\s+monday\s+(deals?|sale)\b"
+    r"|\bprime\s+day\s+(deals?|sale)\b"
     r")",
     re.IGNORECASE,
 )

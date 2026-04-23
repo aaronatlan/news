@@ -253,12 +253,21 @@ feeds:
     priority: 3
     max_items: 25
 
-  - name: "Wired"
-    url: "https://www.wired.com/feed/rss"
+  # Flux thématiques Wired (le flux général /feed/rss mélange trop
+  # d'articles d'affiliation "promo codes" → on cible des catégories).
+  - name: "Wired — Science"
+    url: "https://www.wired.com/feed/category/science/latest/rss"
     category: sciences
     lang: en
     priority: 3
-    max_items: 25
+    max_items: 15
+
+  - name: "Wired — AI"
+    url: "https://www.wired.com/feed/tag/ai/latest/rss"
+    category: sciences
+    lang: en
+    priority: 3
+    max_items: 10
 
   # --- arXiv (preprints, contenu très technique) ---
 
